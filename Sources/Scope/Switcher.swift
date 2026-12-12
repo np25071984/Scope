@@ -16,11 +16,7 @@ final class Switcher {
     /// A Space shortcut waiting for a switch already under way to finish.
     private var pendingJump: (number: Int, code: Int64, flags: CGEventFlags)?
     private var jumpTimer: Timer?
-    /// A swipe scope posted, until it lands: where to, the window to focus
-    /// there, and the Spaces it passes on the way.
-    private var arriving: (space: UInt64, window: CGWindowID?, passing: Set<UInt64>)?
-    /// A timed slide's last step, posted on arriving at `from` [F48].
-    private var lastStep: (from: UInt64, direction: SwipeDirection, fling: Double)?
+    private var arrival = SpaceJump.Arrival()
     /// Which way the slide now running goes, when scope knows: a swipe was
     /// seen ending, or scope started it. Cleared once it lands.
     private var slideDirection: SwipeDirection?
@@ -273,20 +269,20 @@ final class Switcher {
             if !Swipe.post(direction, steps: 1) { replay() }
         case .redirect(let direction, let steps, let space, let window):
             Log.trace("space \(number): mid-slide, \(steps) swipe\(steps == 1 ? "" : "s") \(direction), then window \(window.map(String.init) ?? "none")")
-            // The Space being left counts as passed: the slide may be undone first.
             let current = SkyLight.activeSpace() ?? space
-            let passing = SpaceJump.between(current, space, in: SkyLight.displaySpaces(withSpace: current))
-            arriving = (space, window, passing.union([current]))
+            arrival.start(from: current, to: space, in: SkyLight.displaySpaces(withSpace: current),
+                          window: window, undoing: true)
             slideDirection = direction
             if steps > 0, !Swipe.post(direction, steps: steps) {
-                arriving = nil
+                arrival.cancel()
                 replay()
             }
         case .swipe(let direction, let steps, let space, let window):
             let current = SkyLight.activeSpace() ?? space
-            arriving = (space, window, SpaceJump.between(current, space, in: SkyLight.displaySpaces(withSpace: current)))
+            let spaces = SkyLight.displaySpaces(withSpace: current)
             slideDirection = direction
             guard case .seconds(let seconds) = self.slide else {
+                arrival.start(from: current, to: space, in: spaces, window: window)
                 // macOS's own switch, with its slide; scope still focuses on arrival.
                 Log.trace("space \(number): macOS slides there, then window \(window.map(String.init) ?? "none")")
                 KeyTap.replay(code: code, flags: flags)
@@ -297,42 +293,34 @@ final class Switcher {
             // Several timed swipes at once take about a second whatever their
             // speed, so the steps before the last are instant, and the last
             // waits until the Space before the target is current [F48].
-            var ok = true
-            if steps > 1, let from = SpaceJump.before(space, going: direction, in: SkyLight.displaySpaces(withSpace: current)) {
-                lastStep = (from, direction, fling)
-                ok = Swipe.post(direction, steps: steps - 1)
-            } else {
-                ok = Swipe.post(direction, steps: steps, fling: fling)
-            }
+            let from = steps > 1 ? SpaceJump.before(space, going: direction, in: spaces) : nil
+            arrival.start(from: current, to: space, in: spaces, window: window,
+                          lastStep: from.map { .init(from: $0, direction: direction, fling: fling) })
+            let ok = from == nil
+                ? Swipe.post(direction, steps: steps, fling: fling)
+                : Swipe.post(direction, steps: steps - 1)
             if !ok {
-                lastStep = nil
-                arriving = nil
+                arrival.cancel()
                 replay()
             }
         }
     }
 
-    /// A Space was arrived at. If it is where scope's swipe was going, focus
-    /// the window it planned, and tell the caller to leave refocus out of it;
-    /// a Space passed on the way is left alone too. Anything else ends the jump.
+    /// A Space was arrived at: carry out what `SpaceJump.Arrival` makes of
+    /// it. Returns whether the arrival is the jump's, so refocus leaves it.
     private func landed(on space: UInt64?) -> Bool {
         slideDirection = nil
-        defer { if arriving == nil { lastStep = nil } }
-        guard let jump = arriving, let space else { return false }
-        if let step = lastStep, step.from == space {
-            lastStep = nil
-            if !Swipe.post(step.direction, steps: 1, fling: step.fling) { arriving = nil }
+        let landing = arrival.landed(on: space)
+        if let step = landing.post, !Swipe.post(step.direction, steps: 1, fling: step.fling) {
+            arrival.cancel()
         }
-        if jump.passing.contains(space) { return true }
-        arriving = nil
-        guard space == jump.space else { return false }
         // Focus after a switch is refocus's to decide, this one included.
-        if refocusEnabled, let id = jump.window, let window = lister.currentSpace().first(where: { $0.id == id }) {
+        if refocusEnabled, let id = landing.focus, let window = lister.currentSpace().first(where: { $0.id == id }) {
             Log.trace("space: landed, focusing \(id)")
             refocusState.refocusing(window.pid, at: ProcessInfo.processInfo.systemUptime)
             Focus.window(window)
         }
-        return true
+        return landing.jumped
     }
 
     // MARK: Keeping focus on the Space you arrive in

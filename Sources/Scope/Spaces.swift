@@ -167,6 +167,75 @@ enum SpaceJump {
         guard let i = spaces.firstIndex(of: a), let j = spaces.firstIndex(of: b), abs(i - j) > 1 else { return [] }
         return Set(spaces[(min(i, j) + 1)..<max(i, j)])
     }
+
+    /// A swipe scope posted for ⌃N, from posting until it lands: where it is
+    /// going, the window to focus there, the Spaces it passes on the way, and
+    /// a timed slide's last step [F48]. Pure: the caller posts and focuses.
+    struct Arrival {
+        /// A timed slide's last step, posted on arriving at `from`, the Space
+        /// just before the target.
+        struct Step: Equatable {
+            let from: UInt64
+            let direction: SwipeDirection
+            let fling: Double
+        }
+
+        /// What arriving at a Space comes to.
+        struct Landing: Equatable {
+            /// The arrival is the jump's, on the way or at the end: refocus stays out of it.
+            var jumped = false
+            /// The window to focus, on arriving at the target.
+            var focus: CGWindowID?
+            /// The last step, to post now.
+            var post: Step?
+        }
+
+        private(set) var target: UInt64?
+        private(set) var window: CGWindowID?
+        private(set) var passing: Set<UInt64> = []
+        private(set) var lastStep: Step?
+
+        /// A swipe from `current` to `target`. `undoing`: a slide is running
+        /// and may be undone first, so the Space being left counts as passed.
+        /// Replaces a jump still under way, its last step too, which would
+        /// otherwise carry on toward the old target.
+        mutating func start(from current: UInt64, to target: UInt64, in spaces: [UInt64],
+                            window: CGWindowID?, undoing: Bool = false, lastStep: Step? = nil) {
+            self.target = target
+            self.window = window
+            passing = SpaceJump.between(current, target, in: spaces).union(undoing ? [current] : [])
+            self.lastStep = lastStep
+        }
+
+        /// The swipe could not be posted: nothing is arriving.
+        mutating func cancel() {
+            self = Arrival()
+        }
+
+        /// `space`: the Space arrived at, nil if unknown. A Space passed on
+        /// the way leaves the jump going; any other ends it.
+        mutating func landed(on space: UInt64?) -> Landing {
+            guard let target else {
+                lastStep = nil
+                return Landing()
+            }
+            guard let space else { return Landing() }
+            var landing = Landing()
+            if let step = lastStep, step.from == space {
+                landing.post = step
+                lastStep = nil
+            }
+            if passing.contains(space) {
+                landing.jumped = true
+                return landing
+            }
+            let arrived = space == target
+            landing.jumped = arrived
+            landing.focus = arrived ? window : nil
+            self = Arrival()
+            return landing
+        }
+    }
 }
 
 /// The fling velocity that makes a synthetic swipe slide for a given time.

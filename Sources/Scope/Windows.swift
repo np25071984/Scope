@@ -91,17 +91,23 @@ final class WindowLister {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), messagingTimeout)
     }
 
-    private struct Known {
+    /// What an app said about one of its windows.
+    struct Known {
         let element: AXUIElement
         let title: String
         let listed: Bool
     }
 
+    /// The most windows `known` keeps before dropping those not on screen.
+    /// Far more than are ever on screen at once, so the trim is rare, and the
+    /// table stays small however many windows come and go in a day.
+    static let knownLimit = 512
+
     // The last answer for every window an app has described, used in place of
     // a fresh one when the app does not answer in time.
     private var known: [CGWindowID: Known] = [:]
 
-    private struct OnScreen {
+    struct OnScreen {
         let id: CGWindowID
         let pid: pid_t
         let frame: CGRect
@@ -186,6 +192,16 @@ final class WindowLister {
             lock.unlock()
         }
 
+        return Self.merge(screen, answers: answers, known: &known)
+    }
+
+    /// The listed windows of `screen`, in its order. Each is described by its
+    /// app's answer in `answers`; an app missing from them did not answer in
+    /// time, and what it said last, in `known`, stands in. Fresh answers
+    /// replace what `known` holds, and a window an app no longer describes is
+    /// forgotten.
+    static func merge(_ screen: [OnScreen], answers: [pid_t: [CGWindowID: Known]],
+                      known: inout [CGWindowID: Known]) -> [Window] {
         var result: [Window] = []
         for w in screen {
             let entry: Known?
@@ -203,7 +219,7 @@ final class WindowLister {
 
         // Only windows still on screen are worth remembering; one that comes
         // back from another Space is asked about again then.
-        if known.count > 512 {
+        if known.count > knownLimit {
             let live = Set(screen.map(\.id))
             known = known.filter { live.contains($0.key) }
         }

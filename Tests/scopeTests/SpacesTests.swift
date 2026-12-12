@@ -187,3 +187,59 @@ struct SpaceJumpTests {
         #expect(SpaceJump.between(5, 4, in: spaces) == [])
     }
 }
+
+@Suite("Arriving after a jump")
+struct ArrivalTests {
+    /// A swipe from Desktop 1 (1) to Desktop 3 (4), passing 3 and the full-screen Space 9.
+    private func jump(window: CGWindowID? = 7, lastStep: SpaceJump.Arrival.Step? = nil) -> SpaceJump.Arrival {
+        var arrival = SpaceJump.Arrival()
+        arrival.start(from: 1, to: 4, in: spaces, window: window, lastStep: lastStep)
+        return arrival
+    }
+
+    @Test("arriving at the target focuses the planned window, keeps refocus out, and ends the jump")
+    func arrives() {
+        var arrival = jump()
+        #expect(arrival.landed(on: 4) == .init(jumped: true, focus: 7))
+        #expect(arrival.landed(on: 4) == .init())
+    }
+
+    @Test("the Spaces passed on the way are the jump's too, and it goes on: macOS may report each before the last")
+    func passesThrough() {
+        var arrival = jump()
+        #expect(arrival.landed(on: 3) == .init(jumped: true))
+        #expect(arrival.landed(on: 9) == .init(jumped: true))
+        #expect(arrival.landed(on: 4) == .init(jumped: true, focus: 7))
+    }
+
+    @Test("arriving anywhere else ends the jump: the switch was not scope's, and refocus decides it")
+    func endsElsewhere() {
+        var arrival = jump()
+        #expect(arrival.landed(on: 5) == .init())
+        #expect(arrival.landed(on: 4) == .init())
+    }
+
+    @Test("a timed slide's last step is posted once, on reaching the Space before the target")
+    func postsLastStep() {
+        let step = SpaceJump.Arrival.Step(from: 9, direction: .right, fling: 55)
+        var arrival = jump(lastStep: step)
+        #expect(arrival.landed(on: 3) == .init(jumped: true))
+        #expect(arrival.landed(on: 9) == .init(jumped: true, post: step))
+        #expect(arrival.landed(on: 9) == .init(jumped: true))
+    }
+
+    @Test("mid-slide, the Space being left counts as passed: a redirect may undo the slide first")
+    func undoing() {
+        var arrival = SpaceJump.Arrival()
+        arrival.start(from: 3, to: 5, in: spaces, window: nil, undoing: true)
+        #expect(arrival.landed(on: 3) == .init(jumped: true))
+        #expect(arrival.landed(on: 5) == .init(jumped: true))
+    }
+
+    @Test("a new jump drops the last step of one under way, which would otherwise carry on toward the old target")
+    func newJumpDropsLastStep() {
+        var arrival = jump(lastStep: .init(from: 9, direction: .right, fling: 55))
+        arrival.start(from: 3, to: 5, in: spaces, window: nil, undoing: true)
+        #expect(arrival.landed(on: 9) == .init(jumped: true))
+    }
+}
