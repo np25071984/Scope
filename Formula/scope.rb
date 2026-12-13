@@ -1,9 +1,9 @@
 class Scope < Formula
   desc "Window switcher for the current macOS Space, with focus that follows you"
   homepage "https://github.com/np25071984/Scope"
-  url "https://github.com/np25071984/Scope/releases/download/v2.4.2/scope-macos.tar.gz"
-  version "2.4.2"
-  sha256 "da1e9f43af4465cdfd522137a460f624ba6a706d86201c2d41b0aca7844c291c"
+  url "https://github.com/np25071984/Scope/releases/download/v2.4.3/scope-macos.tar.gz"
+  version "2.4.3"
+  sha256 "ac5aca715fe9c098cac0e542ec3a6f71f89732d6a2c0aaf395de73868e86b1ea"
   license "MIT"
 
   depends_on :macos
