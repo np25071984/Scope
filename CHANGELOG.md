@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.3 — 2026-12-12
+
+With `spaces` set to a slide length, a Switch to Desktop shortcut pressed while scope's slide to a Space several steps away is still under way now goes to the new Space: the earlier slide could still take its last step on the way, carrying on toward the Space you first asked for. Upgrade with `brew upgrade scope` and `brew services restart scope`, or run `install.sh` again; the Accessibility permission is kept.
+
 ## 2.4.2 — 2026-11-14
 
 Settings windows that macOS reports as dialogs, such as Xcode's, are now in the ⌘Tab list. Switching back to a Space where you last used one now focuses it: scope did not know the window, so it focused another app's window there instead. Upgrade with `brew upgrade scope` and `brew services restart scope`, or run `install.sh` again; the Accessibility permission is kept.
